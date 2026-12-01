@@ -1,6 +1,6 @@
 # Session Handoff — AI Topic Explorer
 
-**Last Updated:** November 21, 2026
+**Last Updated:** December 1, 2026
 
 ## Where we are
 Live in production (beta) on Railway with four providers: Claude, ChatGPT, Gemini
@@ -17,7 +17,17 @@ The app is becoming an internal topic-tracking tool.
 tracker (https://claude.ai/artifact/Hm5BrTX5Tb8hTxaZBw6FCS) and the "AI Topic
 Explorer — master" chat. Done: 1.1, 1.2, 1.3, 1.4, 1.5, 3.1, 3.2 (no X Search) and 5.1. Phase 7 testing (7.1–7.3) found 20 issues; task 7.4 fixed them (see below).
 
-**Latest (Nov 21): error triage.** The Nov 21 event snapshots finished partial because
+**Latest (Dec 1): Grok credit outage.** Every Grok call in the Nov 29 weekly snapshots got
+HTTP 402 "You have run out of credits" from xAI (filed correctly as `quota_exhausted`), so all
+three items finished partial. Josh added xAI credits on Dec 1; nothing has called Grok since,
+so it isn't confirmed working. This week's weekly snapshots have no Grok answers and won't be
+retried (a partial snapshot counts for the week). Code: a run stops sending an AI calls after its
+first `quota_exhausted` or `auth` failure (`ACCOUNT_FAILURES`, `lib/pipeline/run.ts`), and the
+weekly worker sends one warning per AI outage instead of one per item (`weeklyReports()`,
+`lib/worker/weekly.ts`). The event watcher still warns per item. Next: confirm Grok answers in
+the next snapshot; consider xAI auto-recharge.
+
+**Nov 21: error triage.** The Nov 21 event snapshots finished partial because
 Grok's calls failed partway through the first and entirely in the second; the likely cause is
 xAI credits or the spending limit (unconfirmed: check console.x.ai, or read `Answer.errorKind`
 / `errorMessage` for runs `cmwqf50ok000501qnp74kja2f` and `cmwqf9o4t03j801qnuftg3q51`).
@@ -25,9 +35,8 @@ Partial warnings from the event and weekly workers now name the failing AI, the 
 error kind (`lib/pipeline/failures.ts`). The model watcher's Gemini 4 Hydrogen report is held
 back through Dec 19 (`DECLINED_SWITCHES` in `lib/watchers/models-check.ts`); Josh kept
 Flash-Lite because free Gemini's Auto mode routes between Hydrogen and a lighter model.
-Gotcha: xAI doesn't document the status or text it returns when credits run out, so
-`lib/answers/errors.ts` may file it as `rate_limited`; the next partial warning will show the
-real message.
+Resolved Dec 1: xAI answers an empty balance with HTTP 402, which `lib/answers/errors.ts`
+files as `quota_exhausted`.
 
 **Nov 18: multi-baseline comparisons.** `compareWithBaselines()`
 (`lib/snapshots/baselines.ts`) is used by the weekly worker and the event watcher: a new
