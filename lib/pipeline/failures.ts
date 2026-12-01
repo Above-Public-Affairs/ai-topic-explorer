@@ -50,6 +50,11 @@ export function summarizeFailures(answers: RunPipelineResult["answers"]): Failur
     }
   }
   const providers = [...byProvider.values()].filter((p) => p.failed > 0).sort((a, b) => b.failed - a.failed);
+  return { providers, extractionFailed, ...(extractionSample !== undefined ? { extractionSample } : {}), headline: failureHeadline(providers, extractionFailed) };
+}
+
+/** "Grok 32 of 32 calls failed (quota_exhausted); 2 extractions failed", or "" when nothing failed. */
+export function failureHeadline(providers: ProviderFailures[], extractionFailed: number): string {
   const parts = providers.map((p) => {
     const kinds = Object.entries(p.kinds)
       .sort((a, b) => b[1] - a[1])
@@ -58,5 +63,5 @@ export function summarizeFailures(answers: RunPipelineResult["answers"]): Failur
     return `${providerLabel(p.provider)} ${p.failed} of ${p.of} calls failed (${kinds})`;
   });
   if (extractionFailed) parts.push(`${extractionFailed} extraction${extractionFailed === 1 ? "" : "s"} failed`);
-  return { providers, extractionFailed, ...(extractionSample !== undefined ? { extractionSample } : {}), headline: parts.join("; ") };
+  return parts.join("; ");
 }

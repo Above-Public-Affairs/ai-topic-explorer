@@ -2,6 +2,12 @@
 
 All notable changes to AI Topic Explorer will be documented in this file.
 
+## [2026-12-01]
+
+### Changed (triage of the Nov 29 Grok credit outage)
+- **One warning per AI outage.** When an AI's account refuses calls (out of credits, or a bad key) in the weekly snapshots, the worker sends one warning naming the AI and the cause ("Weekly snapshots missing Grok: Quota exhausted — check the provider's billing"), with every affected item, run and the provider's message in the context. The wording doesn't change with the counts, so later weeks group with it. Before, the Nov 29 Grok outage came in as three warnings, one per item. Items are still reported on their own for anything else: another AI's failures, failed extractions, the spending cap, a failed comparison or a failed snapshot (`weeklyReports()`, `lib/worker/weekly.ts`)
+- **A run stops asking an AI whose account refused a call.** After the first `quota_exhausted` or `auth` failure, that AI's remaining calls in the run aren't sent. They're stored as failed with the same kind and a note that they weren't sent (`ACCOUNT_FAILURES`, `lib/pipeline/run.ts`). Rate limits and timeouts still get every call. Those refusals were never billed, so costs don't change
+
 ## [2026-11-21]
 
 ### Changed (triage of the Nov 21 error digest)

@@ -10,10 +10,11 @@ import type { PrismaClient, RunKind, RunStatus } from "@/app/generated/prisma/cl
 import {
   PROVIDERS,
   getModels,
+  ProviderError,
   toProviderError,
   type AskResult,
   type ModelChoice,
-  type ProviderError,
+  type ProviderErrorKind,
   type ProviderId,
   type UserLocation,
 } from "@/lib/answers";
@@ -100,6 +101,14 @@ export interface RunPipelineResult {
   costUsd: number;
 }
 
+/**
+ * Failures that mean every later call to that AI in the run will fail too: an
+ * account out of credits or a bad key. After the first one, the AI's remaining
+ * calls aren't sent (they're stored as failed with the same kind), so an outage
+ * costs one round of refused calls instead of a whole snapshot's worth.
+ */
+export const ACCOUNT_FAILURES: ReadonlySet<ProviderErrorKind> = new Set(["quota_exhausted", "auth"]);
+
 /** Run at most `limit` tasks at once; later calls wait for a free slot. */
 function limiter(limit: number) {
   let active = 0;
@@ -175,6 +184,8 @@ export async function runPipeline(db: PrismaClient, options: RunPipelineOptions)
     citationCount: number;
   };
   const calls = questions.flatMap((q) => providerIds.map((provider) => ({ q, provider })));
+  // AIs whose account refused a call this run (ACCOUNT_FAILURES), with that failure.
+  const refused = new Map<ProviderId, ProviderError>();
   const task = async ({ q, provider }: (typeof calls)[number]): Promise<Stored> => {
     const ctx = { runId: run.id, question: q.text, questionId: q.questionId, repeat: q.repeat };
     const base = { answerId: "", provider, question: q.text, providerUrls: [] as string[], citationCount: 0 };
@@ -182,6 +193,10 @@ export async function runPipeline(db: PrismaClient, options: RunPipelineOptions)
     let sent = false;
     try {
       result = await askSlot(() => {
+        const earlier = refused.get(provider);
+        if (earlier) {
+          throw new ProviderError(provider, earlier.kind, `not sent, an earlier call this run was refused: ${earlier.message}`, earlier.status);
+        }
         options.beforeAsk?.();
         // A call still queued when the run is stopped isn't made.
         if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
@@ -190,6 +205,7 @@ export async function runPipeline(db: PrismaClient, options: RunPipelineOptions)
       });
     } catch (err) {
       const error = toProviderError(provider, err);
+      if (sent && ACCOUNT_FAILURES.has(error.kind) && !refused.has(provider)) refused.set(provider, error);
       const estimate = failedCallEstimateUsd(error.kind, sent);
       safely(() => options.onAnswer?.({ provider, question: q.text, ok: false, error, sent, estimatedCostUsd: estimate }));
       const failed: Stored = { ...base, ok: false, answerCostUsd: estimate, error: `${error.kind}: ${error.message}`, errorKind: error.kind };
