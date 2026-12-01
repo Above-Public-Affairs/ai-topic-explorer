@@ -23,7 +23,10 @@
 import type { PrismaClient, RunStatus } from "@/app/generated/prisma/client";
 import { compareRuns, compareWithBaselines, runSnapshot, type RunSnapshotOptions, type RunSnapshotResult, type SnapshotStats } from "@/lib/snapshots";
 import { afterSnapshot } from "@/lib/alerts";
-import { summarizeFailures, type FailureSummary } from "@/lib/pipeline/failures";
+import { failureHeadline, summarizeFailures, type FailureSummary } from "@/lib/pipeline/failures";
+import { ACCOUNT_FAILURES } from "@/lib/pipeline/run";
+import { providerErrorLabel, type ProviderErrorKind, type ProviderId } from "@/lib/answers";
+import { providerLabel } from "@/lib/providers";
 import { spentSoFar } from "./active-runs";
 
 export const DEFAULT_RUN_CAP_USD = 15;
@@ -268,4 +271,103 @@ export function summaryLine(o: ItemOutcome): string {
     ...(o.stoppedAtCapUsd ? [`STOPPED at $${o.stoppedAtCapUsd} cap`] : []),
     ...(o.failures ? [o.failures.headline] : []),
   ].join(", ");
+}
+
+/** One error report for the Error Reporter (the script passes it to reportError). */
+export interface WeeklyReport {
+  level: "error" | "warning";
+  message: string;
+  context: Record<string, unknown>;
+  rawError?: unknown;
+}
+
+/** An AI whose account refused calls (out of credits, bad key) in one or more of this run's snapshots. */
+export interface ProviderOutage {
+  provider: ProviderId;
+  kind: ProviderErrorKind;
+  items: { watchItemId: string; name: string; runId?: string; failed: number; of: number }[];
+  /** The provider's own words, from the first snapshot it failed in. */
+  sample: string;
+}
+
+/** The account-level kind behind an AI's failures in one snapshot, if any (the more frequent, when both). */
+function accountKind(kinds: Record<string, number>): ProviderErrorKind | null {
+  const hits = Object.entries(kinds).filter(([k]) => ACCOUNT_FAILURES.has(k as ProviderErrorKind));
+  if (!hits.length) return null;
+  return hits.sort((a, b) => b[1] - a[1])[0][0] as ProviderErrorKind;
+}
+
+/** AIs refused at the account level, grouped across snapshots: one outage per AI and kind. */
+export function providerOutages(items: ItemOutcome[]): ProviderOutage[] {
+  const byKey = new Map<string, ProviderOutage>();
+  for (const item of items) {
+    for (const p of item.failures?.providers ?? []) {
+      const kind = accountKind(p.kinds);
+      if (!kind) continue;
+      const key = `${p.provider}:${kind}`;
+      const outage = byKey.get(key) ?? { provider: p.provider, kind, items: [], sample: p.sample };
+      byKey.set(key, outage);
+      outage.items.push({ watchItemId: item.watchItemId, name: item.name, runId: item.runId, failed: p.failed, of: p.of });
+    }
+  }
+  return [...byKey.values()];
+}
+
+/**
+ * What the worker reports. An AI out of credits (or with a bad key) fails in
+ * every snapshot, so it gets one report naming the AI and the cause, worded
+ * the same every week so the Error Reporter files repeats together; the Nov 29,
+ * 2026 Grok outage came in as three warnings, one per topic. A snapshot is
+ * reported on its own only for anything else: another AI's failures, failed
+ * extractions, the spending cap, a failed comparison or a failed snapshot.
+ */
+export function weeklyReports(items: ItemOutcome[]): WeeklyReport[] {
+  const reports: WeeklyReport[] = [];
+  const outages = providerOutages(items);
+  const ran = items.filter((i) => i.outcome === "ran").length;
+  for (const o of outages) {
+    reports.push({
+      level: "warning",
+      message: `Weekly snapshots missing ${providerLabel(o.provider)}: ${providerErrorLabel(o.kind)}`,
+      context: { provider: o.provider, kind: o.kind, snapshots: `${o.items.length} of ${ran}`, items: o.items, sample: o.sample },
+    });
+  }
+  const outageProviders = (watchItemId: string) =>
+    new Set(outages.filter((o) => o.items.some((i) => i.watchItemId === watchItemId)).map((o) => o.provider));
+
+  for (const item of items) {
+    if (item.outcome === "failed") {
+      reports.push({
+        level: "error",
+        message: `Weekly snapshot failed for ${item.name}: ${item.reason ?? "unknown error"}`,
+        rawError: item.error,
+        context: { watchItemId: item.watchItemId, calls: item.calls, failedCalls: item.failedCalls },
+      });
+    } else if (item.outcome === "ran") {
+      const covered = outageProviders(item.watchItemId);
+      const rest = (item.failures?.providers ?? []).filter((p) => !covered.has(p.provider));
+      const extractionFailed = item.failures?.extractionFailed ?? 0;
+      const headline = failureHeadline(rest, extractionFailed);
+      // Not complete, yet nothing to show for it: still worth a look.
+      const unexplained = item.status !== "complete" && !headline && covered.size === 0;
+      if (!headline && !unexplained && !item.stoppedAtCapUsd && !item.error) continue;
+      const missing = covered.size ? ` (${[...covered].map(providerLabel).join(", ")} reported separately)` : "";
+      reports.push({
+        level: "warning",
+        message: `Weekly snapshot for ${item.name} finished ${item.status}${item.stoppedAtCapUsd ? ` (stopped at $${item.stoppedAtCapUsd} cap)` : ""}${headline ? `: ${headline}` : ""}${missing}${item.error ? `; comparison failed: ${String(item.error)}` : ""}`,
+        rawError: item.error,
+        context: {
+          watchItemId: item.watchItemId,
+          runId: item.runId,
+          calls: item.calls,
+          failedCalls: item.failedCalls,
+          costUsd: item.costUsd,
+          ...(item.failures ? { failures: item.failures.providers, extractionFailed, extractionSample: item.failures.extractionSample } : {}),
+        },
+      });
+    } else if (item.reason?.startsWith("run spending cap")) {
+      reports.push({ level: "warning", message: `Weekly snapshot skipped for ${item.name}: ${item.reason}`, context: { watchItemId: item.watchItemId } });
+    }
+  }
+  return reports;
 }

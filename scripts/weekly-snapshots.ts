@@ -16,7 +16,7 @@
  */
 import { flush, initErrorReporter, reportError } from "@above-public-affairs/error-reporter";
 import { prisma } from "@/lib/db";
-import { DEFAULT_ITEM_CAP_USD, DEFAULT_RUN_CAP_USD, capFromEnv, runWeekly } from "@/lib/worker/weekly";
+import { DEFAULT_ITEM_CAP_USD, DEFAULT_RUN_CAP_USD, capFromEnv, runWeekly, weeklyReports } from "@/lib/worker/weekly";
 import { releaseOnSigterm } from "@/lib/worker/shutdown";
 
 initErrorReporter({ project: "ai-topic-explorer" });
@@ -39,40 +39,8 @@ async function main(): Promise<number> {
     log: (line) => console.log(line),
   });
 
-  for (const item of result.items) {
-    if (item.outcome === "failed") {
-      reportError({
-        category: "snapshot_error",
-        message: `Weekly snapshot failed for ${item.name}: ${item.reason ?? "unknown error"}`,
-        rawError: item.error,
-        operation: "worker:weekly-snapshots",
-        context: { watchItemId: item.watchItemId, calls: item.calls, failedCalls: item.failedCalls },
-      });
-    } else if (item.outcome === "ran" && (item.status !== "complete" || item.stoppedAtCapUsd || item.error)) {
-      reportError({
-        category: "snapshot_error",
-        level: "warning",
-        message: `Weekly snapshot for ${item.name} finished ${item.status}${item.stoppedAtCapUsd ? ` (stopped at $${item.stoppedAtCapUsd} cap)` : ""}${item.failures ? `: ${item.failures.headline}` : ""}${item.error ? `; comparison failed: ${String(item.error)}` : ""}`,
-        rawError: item.error,
-        operation: "worker:weekly-snapshots",
-        context: {
-          watchItemId: item.watchItemId,
-          runId: item.runId,
-          calls: item.calls,
-          failedCalls: item.failedCalls,
-          costUsd: item.costUsd,
-          ...(item.failures ? { failures: item.failures.providers, extractionFailed: item.failures.extractionFailed, extractionSample: item.failures.extractionSample } : {}),
-        },
-      });
-    } else if (item.outcome === "skipped" && item.reason?.startsWith("run spending cap")) {
-      reportError({
-        category: "snapshot_error",
-        level: "warning",
-        message: `Weekly snapshot skipped for ${item.name}: ${item.reason}`,
-        operation: "worker:weekly-snapshots",
-        context: { watchItemId: item.watchItemId },
-      });
-    }
+  for (const r of weeklyReports(result.items)) {
+    reportError({ category: "snapshot_error", operation: "worker:weekly-snapshots", ...r });
   }
 
   const count = (o: string) => result.items.filter((i) => i.outcome === o).length;

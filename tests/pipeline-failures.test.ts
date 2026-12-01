@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { summarizeFailures } from "@/lib/pipeline/failures";
 import type { RunPipelineResult } from "@/lib/pipeline/run";
+import { weeklyReports, type ItemOutcome } from "@/lib/worker/weekly";
 
 type Answer = RunPipelineResult["answers"][number];
 const ok = (provider: Answer["provider"], extraction: Answer["extraction"] = { extractionId: "x", ok: true, costUsd: 0 }): Answer => ({
@@ -59,5 +60,62 @@ describe("summarizeFailures", () => {
     const openai = summarizeFailures([failed("openai", "quota_exhausted", "x"), ok("openai")]).headline;
     const grokRate = summarizeFailures([failed("grok", "rate_limited", "x"), ok("grok"), ok("grok")]).headline;
     expect(new Set([fold(grok), fold(openai), fold(grokRate)]).size).toBe(3);
+  });
+});
+
+describe("weeklyReports", () => {
+  const ran = (name: string, answers: Answer[], extra: Partial<ItemOutcome> = {}): ItemOutcome => {
+    const failures = summarizeFailures(answers);
+    return {
+      watchItemId: `id-${name}`,
+      name,
+      outcome: "ran",
+      runId: `run-${name}`,
+      status: failures.headline ? "partial" : "complete",
+      ...(failures.headline ? { failures } : {}),
+      ...extra,
+    };
+  };
+  const grokOut = () => [ok("claude"), failed("grok", "quota_exhausted", "quota_exhausted: grok: out of credits (HTTP 402)"), failed("grok", "quota_exhausted", "x")];
+
+  it("files an AI out of credits as one report for every snapshot (the Nov 29 Grok case)", () => {
+    const reports = weeklyReports([ran("Data centers", grokOut()), ran("Oil and gas", grokOut()), ran("Renewables", grokOut())]);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({
+      level: "warning",
+      message: "Weekly snapshots missing Grok: Quota exhausted — check the provider's billing",
+      context: { provider: "grok", kind: "quota_exhausted", snapshots: "3 of 3", sample: "quota_exhausted: grok: out of credits (HTTP 402)" },
+    });
+    expect((reports[0].context.items as unknown[]).length).toBe(3);
+  });
+
+  it("words the outage the same whatever the counts, so repeats group", () => {
+    const a = weeklyReports([ran("A", grokOut())])[0].message;
+    const b = weeklyReports([ran("B", [...grokOut(), failed("grok", "quota_exhausted", "y")])])[0].message;
+    expect(a).toBe(b);
+  });
+
+  it("still reports a snapshot for anything besides the outage", () => {
+    const items = [
+      ran("Data centers", [...grokOut(), failed("gemini", "timeout", "t")]),
+      ran("Renewables", grokOut(), { stoppedAtCapUsd: 6 }),
+      ran("Oil and gas", [ok("claude"), ok("grok")]),
+    ];
+    const messages = weeklyReports(items).map((r) => r.message);
+    expect(messages).toEqual([
+      "Weekly snapshots missing Grok: Quota exhausted — check the provider's billing",
+      "Weekly snapshot for Data centers finished partial: Gemini 1 of 1 calls failed (timeout) (Grok reported separately)",
+      "Weekly snapshot for Renewables finished partial (stopped at $6 cap) (Grok reported separately)",
+    ]);
+  });
+
+  it("reports other failures per snapshot, as before", () => {
+    const reports = weeklyReports([ran("A", [ok("claude"), failed("openai", "timeout", "t")])]);
+    expect(reports.map((r) => r.message)).toEqual(["Weekly snapshot for A finished partial: ChatGPT 1 of 1 calls failed (timeout)"]);
+  });
+
+  it("reports a failed snapshot as an error", () => {
+    const reports = weeklyReports([{ watchItemId: "i", name: "A", outcome: "failed", reason: "boom" }]);
+    expect(reports).toEqual([expect.objectContaining({ level: "error", message: "Weekly snapshot failed for A: boom" })]);
   });
 });

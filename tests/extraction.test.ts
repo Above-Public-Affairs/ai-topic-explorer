@@ -351,6 +351,40 @@ describe("runPipeline", () => {
     expect(result.costUsd).toBeCloseTo(0.036 + 0.0004, 8);
   });
 
+  it("stops asking an AI whose account refused a call, and stores the rest as failed the same way", async () => {
+    vi.spyOn(PROVIDERS.claude, "ask").mockResolvedValue(askResult);
+    const grok = vi.spyOn(PROVIDERS.grok, "ask").mockRejectedValue(new ProviderError("grok", "quota_exhausted", "grok: out of credits (HTTP 402)", 402));
+    const { client } = fakeClient(sample);
+    const { db, tables } = fakeDb();
+    const events: { provider: string; ok: boolean; sent?: boolean }[] = [];
+
+    const result = await runPipeline(db, {
+      kind: "weekly",
+      topic: "T",
+      questions: [{ text: "q1" }, { text: "q2" }, { text: "q3" }],
+      providers: ["claude", "grok"],
+      askConcurrency: 1,
+      extractionClient: client,
+      onAnswer: (e) => events.push({ provider: e.provider, ok: e.ok, ...(e.ok ? {} : { sent: e.sent }) }),
+    });
+
+    expect(grok).toHaveBeenCalledTimes(1);
+    const grokAnswers = result.answers.filter((a) => a.provider === "grok");
+    expect(grokAnswers.map((a) => a.errorKind)).toEqual(["quota_exhausted", "quota_exhausted", "quota_exhausted"]);
+    expect(grokAnswers[1].error).toMatch(/^quota_exhausted: not sent, an earlier call this run was refused: grok: out of credits/);
+    expect(events.filter((e) => e.provider === "grok").map((e) => e.sent)).toEqual([true, false, false]);
+    expect(tables.answers.filter((a) => a.provider === "grok")).toHaveLength(3);
+    expect(result.answers.filter((a) => a.provider === "claude" && a.ok)).toHaveLength(3);
+    expect(result.status).toBe("partial");
+  });
+
+  it("keeps asking an AI after a failure that can clear (a rate limit)", async () => {
+    const grok = vi.spyOn(PROVIDERS.grok, "ask").mockRejectedValue(new ProviderError("grok", "rate_limited", "slow down", 429));
+    const { db } = fakeDb();
+    await runPipeline(db, { kind: "manual", topic: "T", questions: [{ text: "q1" }, { text: "q2" }], providers: ["grok"], askConcurrency: 1 });
+    expect(grok).toHaveBeenCalledTimes(2);
+  });
+
   it("stores a failed extraction row when the model's output can't be parsed", async () => {
     vi.spyOn(PROVIDERS.claude, "ask").mockResolvedValue(askResult);
     const { client } = fakeClient("{oops");
