@@ -6,8 +6,8 @@
 
 **Error triage (Dec 1):** the Nov 29 weekly snapshots (all three items) finished partial
 because every Grok call got HTTP 402 "run out of credits" from xAI. Grok still answered in
-the Nov 29 event snapshot that morning, so the credits ran out that day. **Open: add credits
-at console.x.ai and turn on auto-recharge** (not confirmed done). This week's weekly
+the Nov 29 event snapshot that morning, so the credits ran out that day. Josh added xAI
+credits on Dec 1 (auto-recharge not confirmed). This week's weekly
 snapshots have no Grok answers; a partial snapshot counts for the week, so the worker won't
 retry them. Code: after an AI's first out-of-credits or bad-key failure, a run stops sending
 it calls, and the weekly worker sends one warning per AI outage instead of one per item.
