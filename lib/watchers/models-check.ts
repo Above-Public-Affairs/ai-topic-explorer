@@ -301,6 +301,19 @@ export const DECLINED_SWITCHES: DeclinedSwitch[] = [
       "the free Gemini app's default is Auto, which routes between Hydrogen and a fast, lightweight model, and no Google page says free chats use Hydrogen alone; " +
       "Hydrogen also costs 3-5x Flash-Lite per answer. Flash-Lite kept",
   },
+  {
+    provider: "openai",
+    modelId: "gpt-5.6-luna",
+    urls: [
+      "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt",
+      "https://help.openai.com/en/articles/9275245",
+    ],
+    decided: "2026-12-09",
+    until: "2027-01-08",
+    reason:
+      "the ChatGPT release notes moved Free and Go to GPT-6 Luna from Oct 8, 2026 and nothing since moves them back (GPT-6.2, Nov 23, is paid only); " +
+      "these pages still carry August's GPT-5.6 Luna wording. GPT-6 Luna kept",
+  },
 ];
 
 /** A page's address without its query string or fragment, so `?hl=en` variants match. */

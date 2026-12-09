@@ -17,7 +17,16 @@ The app is becoming an internal topic-tracking tool.
 tracker (https://claude.ai/artifact/Hm5BrTX5Tb8hTxaZBw6FCS) and the "AI Topic
 Explorer — master" chat. Done: 1.1, 1.2, 1.3, 1.4, 1.5, 3.1, 3.2 (no X Search) and 5.1. Phase 7 testing (7.1–7.3) found 20 issues; task 7.4 fixed them (see below).
 
-**Latest (Dec 1): Grok credit outage.** Every Grok call in the Nov 29 weekly snapshots got
+**Latest (Dec 9): model-watcher triage.** On Dec 4 the watcher reported GPT-5.6 Luna as
+ChatGPT's free default, quoting OpenAI's "GPT-6 and other models in ChatGPT" help article, and
+warned instead of switching (an older version than `gpt-6-luna`). Checked by hand: the ChatGPT
+release notes put Free and Go on GPT-6 Luna from Oct 8 and nothing since moves them back
+(GPT-6.2, Nov 23, is paid only); the article's Free-tier lines are left over from August.
+Josh kept `gpt-6-luna`. A second `DECLINED_SWITCHES` entry holds back `gpt-5.6-luna` from that
+article and the Free tier FAQ (`9275245`) through Jan 8, 2027. The Gemini Hydrogen entry
+lapses Dec 19, so expect that warning back on Dec 20 if Google's page hasn't changed.
+
+**Dec 1: Grok credit outage.** Every Grok call in the Nov 29 weekly snapshots got
 HTTP 402 "You have run out of credits" from xAI (filed correctly as `quota_exhausted`), so all
 three items finished partial. Josh added xAI credits on Dec 1; nothing has called Grok since,
 so it isn't confirmed working. This week's weekly snapshots have no Grok answers and won't be
