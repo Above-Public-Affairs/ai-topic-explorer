@@ -2,6 +2,11 @@
 
 All notable changes to AI Topic Explorer will be documented in this file.
 
+## [2026-12-09]
+
+### Changed (triage of the Dec 4 model-watcher warning)
+- **Model watcher: GPT-5.6 Luna from OpenAI's out-of-date help pages is held back through Jan 8, 2027.** On Dec 4 the watcher reported GPT-5.6 Luna as ChatGPT's free default, quoting the "GPT-6 and other models in ChatGPT" help article, and warned instead of switching because it's an older version than `gpt-6-luna`. Checked by hand: the ChatGPT release notes moved Free and Go to GPT-6 Luna from Oct 8, 2026 and nothing since moves them back (GPT-6.2, Nov 23, is paid only). The article and the Free tier FAQ still carry August's GPT-5.6 Luna wording. GPT-6 Luna stays (Josh). Any other page saying GPT-5.6 Luna, or the Jan 9 check, still warns (`DECLINED_SWITCHES`, `lib/watchers/models-check.ts`)
+
 ## [2026-12-01]
 
 ### Changed (triage of the Nov 29 Grok credit outage)

@@ -136,6 +136,35 @@ describe("declined switches", () => {
     const d = await decide("gemini", flashLite, { ...hydrogen, apiModelId: "gemini-4-helium" }, { ...passes, hasPrices: () => false, now: new Date("2026-11-22T13:00:00Z") });
     expect(d.verdict).toBe("unclear");
   });
+
+  describe("GPT-5.6 Luna from OpenAI's out-of-date help pages (Dec 9, 2026)", () => {
+    const luna = report({
+      consumerName: "GPT-5.6 Luna",
+      apiModelId: "gpt-5.6-luna",
+      evidenceUrl: "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt",
+      evidenceQuote: "Free and Go users receive GPT-5.6 Luna and do not have access to GPT-5.6 Sol.",
+    });
+    const gpt6Luna = { model: "gpt-6-luna", sourceUrl: "https://help.openai.com/en/articles/6825453-chatgpt-release-notes" };
+    const dec10 = new Date("2026-12-10T13:00:00Z");
+
+    it("holds it back from the GPT-6 article and the Free tier FAQ", async () => {
+      for (const evidenceUrl of [luna.evidenceUrl, "https://help.openai.com/en/articles/9275245?q=free"]) {
+        const d = await decide("openai", gpt6Luna, { ...luna, evidenceUrl }, { ...passes, now: dec10 });
+        expect(d, evidenceUrl).toMatchObject({ verdict: "unchanged", sourceUrl: gpt6Luna.sourceUrl });
+        expect(d.verdict === "unchanged" && d.declined).toMatch(/gpt-5\.6-luna .* turned down 2026-12-09 until 2027-01-08/);
+      }
+    });
+
+    it("goes back to the stale-page warning after Jan 8, 2027", async () => {
+      const d = await decide("openai", gpt6Luna, luna, { ...passes, now: new Date("2027-01-09T13:00:00Z") });
+      expect(d.verdict === "unclear" && d.reason).toMatch(/older version than gpt-6-luna/);
+    });
+
+    it("still warns when another page says it", async () => {
+      const d = await decide("openai", gpt6Luna, { ...luna, evidenceUrl: gpt6Luna.sourceUrl }, { ...passes, now: dec10 });
+      expect(d.verdict).toBe("unclear");
+    });
+  });
 });
 
 /** Just enough of Prisma for the check paths that don't switch (a switch goes through saveModel; see the .db test). */
