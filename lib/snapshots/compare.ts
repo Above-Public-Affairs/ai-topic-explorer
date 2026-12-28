@@ -5,7 +5,7 @@
  * monthly report (5.3) build on this; it decides nothing about wording.
  */
 import { METRICS, type AnswerFindings, type Labels, type Metric } from "./findings";
-import { BAND_Z, FALLBACK_SIGMA, inScope, keySigma, passesOf, shares, threshold, type Scope, type SnapshotNoise } from "./noise";
+import { BAND_Z, FALLBACK_SIGMA, inScope, keySigma, metricNoise, passesOf, shares, threshold, type Scope, type SnapshotNoise } from "./noise";
 
 /** A swing needs the finding in at least this many answers on one side, so stray mentions never count. */
 export const MIN_COUNT = 4;
@@ -46,6 +46,23 @@ export interface Comparison {
   swings: Swing[];
 }
 
+/**
+ * The locked answers a pooled ("all") comparison may count: those whose
+ * question, AI and repeat were answered in both snapshots. Without this, an AI
+ * that is out of credits in one snapshot changes the mix, and what only it says
+ * looks like a change in the answers (alerts A-39 and A-55, Dec 2026: Grok).
+ * Repeats are matched too, since an AI refused partway through a run loses
+ * whole passes and would otherwise weigh less on that side.
+ */
+export function pooledAnswers(before: AnswerFindings[], after: AnswerFindings[]): [AnswerFindings[], AnswerFindings[]] {
+  const slot = (a: AnswerFindings) => `${a.questionId}|${a.provider}|${a.repeat}`;
+  const a = before.filter((x) => x.locked);
+  const b = after.filter((x) => x.locked);
+  const inA = new Set(a.map(slot));
+  const inB = new Set(b.map(slot));
+  return [a.filter((x) => inB.has(slot(x))), b.filter((x) => inA.has(slot(x)))];
+}
+
 export function compareSnapshots(before: SnapshotForCompare, after: SnapshotForCompare, options: CompareOptions = {}): Comparison {
   const z = options.z ?? BAND_Z;
   const minCount = options.minCount ?? MIN_COUNT;
@@ -57,18 +74,22 @@ export function compareSnapshots(before: SnapshotForCompare, after: SnapshotForC
   const a = keep(before);
   const b = keep(after);
   const labels = { ...before.labels, ...after.labels };
+  const [pooledA, pooledB] = pooledAnswers(a, b);
+  // A stored pooled band covers every AI in its snapshot, so it only fits a side that kept all its answers.
+  const trimmedA = pooledA.length < a.length;
+  const trimmedB = pooledB.length < b.length;
 
   const scopes = new Set<Scope>(["all", ...a.map((x) => x.provider), ...b.map((x) => x.provider)]);
   const swings: Swing[] = [];
   for (const scope of scopes) {
-    const sa = a.filter(inScope(scope));
-    const sb = b.filter(inScope(scope));
+    const sa = scope === "all" ? pooledA : a.filter(inScope(scope));
+    const sb = scope === "all" ? pooledB : b.filter(inScope(scope));
     if (!sa.length || !sb.length) continue;
     const passesA = passesOf(sa).length;
     const passesB = passesOf(sb).length;
     for (const metric of METRICS) {
-      const na = before.noise[scope]?.[metric]?.sigma ?? null;
-      const nb = after.noise[scope]?.[metric]?.sigma ?? null;
+      const na = scope === "all" && trimmedA ? metricNoise(sa, metric).sigma : (before.noise[scope]?.[metric]?.sigma ?? null);
+      const nb = scope === "all" && trimmedB ? metricNoise(sb, metric).sigma : (after.noise[scope]?.[metric]?.sigma ?? null);
       const pa = shares(sa, metric).byKey;
       const pb = shares(sb, metric).byKey;
       for (const key of new Set([...pa.keys(), ...pb.keys()])) {

@@ -9,6 +9,7 @@ import {
   metricNoise,
   noiseBand,
   pairAgreement,
+  pooledAnswers,
   sideBalance,
   threshold,
   type AnswerFindings,
@@ -176,6 +177,46 @@ describe("compareSnapshots", () => {
     const after = snap((i) => (i < 6 ? ["new"] : []));
     const kinds = Object.fromEntries(compareSnapshots(before, after).swings.filter((s) => s.scope === "all").map((s) => [s.key, s.kind]));
     expect(kinds).toEqual({ new: "new", old: "gone" });
+  });
+
+  describe("an AI missing from one snapshot (out of credits)", () => {
+    // Claude names Austin in 1 of 10 questions, Grok in 8 of 10: pooled 45% with Grok, 10% without.
+    const says = (n: number) => (i: number) => (i < n ? ["austin"] : []);
+    const run = (claude: number, grok: number | null, grokRepeats = [1, 2, 3]) => {
+      const rows = (provider: ProviderId, n: number, repeats: number[]) =>
+        repeats.flatMap((repeat) => Array.from({ length: 10 }, (_, i) => answer({ q: `q${i}`, provider, repeat, entity: says(n)(i) })));
+      const answers = [...rows("claude", claude, [1, 2, 3]), ...(grok === null ? [] : rows("grok", grok, grokRepeats))];
+      return { answers, noise: noiseBand(answers) };
+    };
+    const entity = (r: ReturnType<typeof compareSnapshots>) => r.swings.filter((s) => s.metric === "entity");
+
+    it("isn't a change when it drops out or comes back", () => {
+      expect(compareSnapshots(run(1, 8), run(1, null)).swings).toEqual([]);
+      expect(compareSnapshots(run(1, null), run(1, 8)).swings).toEqual([]);
+    });
+
+    it("isn't a change when it is refused partway through", () => {
+      expect(compareSnapshots(run(1, 8), run(1, 8, [1])).swings).toEqual([]);
+      expect(compareSnapshots(run(1, 8, [1]), run(1, 8)).swings).toEqual([]);
+    });
+
+    it("still finds a real change in the AIs both snapshots have", () => {
+      const all = entity(compareSnapshots(run(1, 8), run(7, null))).find((s) => s.scope === "all");
+      expect(all).toMatchObject({ kind: "rose", countBefore: 3, countAfter: 21 });
+      expect(all?.before).toBeCloseTo(0.1, 6);
+      expect(all?.after).toBeCloseTo(0.7, 6);
+    });
+
+    it("judges the change by the shared answers' own spread, not the stored band", () => {
+      const before = run(1, 8);
+      before.noise.all!.entity.sigma = 10; // would hide any change
+      expect(entity(compareSnapshots(before, run(7, null))).some((s) => s.scope === "all")).toBe(true);
+    });
+
+    it("has nothing to pool when the snapshots share no AI", () => {
+      const grokOnly = [answer({ provider: "grok" })];
+      expect(pooledAnswers([answer({})], grokOnly)).toEqual([[], []]);
+    });
   });
 
   it("compares only locked questions both snapshots asked", () => {

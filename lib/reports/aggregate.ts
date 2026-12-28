@@ -9,7 +9,7 @@
  * - Citation shifts: the domain swings, all AIs and per AI.
  */
 import type { ProviderId } from "@/lib/answers";
-import { METRICS, compareSnapshots, shares, type AnswerFindings, type Labels, type Metric, type Swing } from "@/lib/snapshots";
+import { METRICS, compareSnapshots, pooledAnswers, shares, type AnswerFindings, type Labels, type Metric, type Swing } from "@/lib/snapshots";
 import type { AskedFrom, BreadthRow, FindingRow, ItemMonthInput, ItemReport, SeriesPoint, SnapshotInput } from "./types";
 
 /** How many rows of each kind the report shows. */
@@ -102,11 +102,14 @@ export function buildItemReport(input: ItemMonthInput): ItemReport {
   const comparison = sameSnapshot ? { questions: 0, swings: [] as Swing[] } : compareSnapshots(startSnap, endSnap);
   const [startAnswers, endAnswers] = sameSnapshot ? (() => { const x = endSnap.answers.filter((a) => a.locked); return [x, x]; })() : commonLocked(startSnap, endSnap);
 
+  // Rows across all AIs use the answers the pooled comparison did, so an AI missing from one end doesn't shift them.
+  const [startPooled, endPooled] = pooledAnswers(startAnswers, endAnswers);
+
   const allScope = comparison.swings.filter((w) => w.scope === "all");
   const depthChanges = allScope.filter((w) => w.metric !== "domain");
   const citationChanges = comparison.swings.filter((w) => w.metric === "domain");
 
-  const top = Object.fromEntries(METRICS.map((m) => [m, findingRows(m, startAnswers, endAnswers, allScope, labels, TOP_ROWS[m])])) as Record<Metric, FindingRow[]>;
+  const top = Object.fromEntries(METRICS.map((m) => [m, findingRows(m, startPooled, endPooled, allScope, labels, TOP_ROWS[m])])) as Record<Metric, FindingRow[]>;
 
   const topDomainsByAi: ItemReport["topDomainsByAi"] = {};
   for (const p of PROVIDER_ORDER) {

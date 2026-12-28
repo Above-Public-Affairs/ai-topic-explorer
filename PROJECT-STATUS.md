@@ -1,8 +1,13 @@
 # AI Topic Explorer - Project Status
 
-**Last Updated:** December 9, 2026
+**Last Updated:** December 28, 2026
 
 ## Current Status: Live in production (beta), new direction planned
+
+**Error triage (Dec 28):** xAI credits ran out again on Dec 13, so most snapshots since have
+no Grok answers; Josh needs to add credits and auto-recharge. The outage also raised two false
+alerts (A-39, A-55): comparisons across all AIs didn't check that both snapshots had the same
+AIs. Fixed in code; withdrawing the two alerts waits on Josh.
 
 **Error triage (Dec 9):** the Dec 4 model-watcher warning (OpenAI free default "GPT-5.6
 Luna") came from OpenAI's GPT-6 help article, whose Free-tier lines are left over from

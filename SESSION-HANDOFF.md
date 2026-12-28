@@ -1,6 +1,6 @@
 # Session Handoff — AI Topic Explorer
 
-**Last Updated:** December 1, 2026
+**Last Updated:** December 28, 2026
 
 ## Where we are
 Live in production (beta) on Railway with four providers: Claude, ChatGPT, Gemini
@@ -17,7 +17,18 @@ The app is becoming an internal topic-tracking tool.
 tracker (https://claude.ai/artifact/Hm5BrTX5Tb8hTxaZBw6FCS) and the "AI Topic
 Explorer — master" chat. Done: 1.1, 1.2, 1.3, 1.4, 1.5, 3.1, 3.2 (no X Search) and 5.1. Phase 7 testing (7.1–7.3) found 20 issues; task 7.4 fixed them (see below).
 
-**Latest (Dec 9): model-watcher triage.** On Dec 4 the watcher reported GPT-5.6 Luna as
+**Latest (Dec 28): Grok out of credits again; pooled comparison fix.** The Dec 1 xAI top-up
+lasted until the Dec 13 weekly run. Since then Grok answered in only two snapshots (Dec 20
+event, Dec 27 weekly, 29 of 32 calls each), so the Dec 20 weekly snapshots and two of the three
+on Dec 27 have no Grok. Josh needs to add credits and auto-recharge (roughly $50 a month at ~28
+snapshots). The model watcher's daily "grok: unchanged" line is an OpenAI lookup, not a Grok
+call, so it says nothing about credits. Code: pooled comparisons count only answers both
+snapshots have (`pooledAnswers()`, `lib/snapshots/compare.ts`). Still open: withdraw alerts A-39
+and A-55 (false, caused by the old comparison) once this ships, with Josh's OK; alerts before
+A-39 weren't checked. The monthly report's theme chart still plots each snapshot's own mix of
+AIs, so an outage can bend its lines.
+
+**Dec 9: model-watcher triage.** On Dec 4 the watcher reported GPT-5.6 Luna as
 ChatGPT's free default, quoting OpenAI's "GPT-6 and other models in ChatGPT" help article, and
 warned instead of switching (an older version than `gpt-6-luna`). Checked by hand: the ChatGPT
 release notes put Free and Go on GPT-6 Luna from Oct 8 and nothing since moves them back

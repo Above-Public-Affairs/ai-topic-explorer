@@ -2,6 +2,12 @@
 
 All notable changes to AI Topic Explorer will be documented in this file.
 
+## [2026-12-28]
+
+### Fixed (triage of the December Grok credit outage)
+- **An AI missing from one snapshot no longer looks like a change across all the AIs.** Pooled ("all AIs") comparisons now count only answers whose question, AI and repeat are in both snapshots (`pooledAnswers()`, `lib/snapshots/compare.ts`), and recompute the noise band from those answers when any were left out. Before, Grok dropping out or coming back changed the mix: it caused alert A-55 (Austin "down" from 22% to 10%; about 13% to 10% without Grok) and A-39 (Albuquerque "up" from 17% to 30%; about 17% to 22% without Grok). Per-AI comparisons are unchanged
+- Alert facts for a pooled change (which AIs, each AI's share, the quotes) and the monthly report's top findings use the same answers. An AI missing from one snapshot is left out of the per-AI shares instead of showing 0%
+
 ## [2026-12-09]
 
 ### Changed (triage of the Dec 4 model-watcher warning)

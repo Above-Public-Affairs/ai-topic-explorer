@@ -15,7 +15,7 @@ import { reportError } from "@above-public-affairs/error-reporter";
 import { Prisma, type PrismaClient, type RunKind } from "@/app/generated/prisma/client";
 import type { ProviderId } from "@/lib/answers";
 import { sendEmail, type OutgoingEmail, type SendResult } from "@/lib/email/send";
-import { compareSnapshots, inScope, loadFindings, noiseBand, shares, type AnswerFindings, type Comparison, type Labels, type SnapshotNoise, type SnapshotStats, type Swing } from "@/lib/snapshots";
+import { compareSnapshots, inScope, loadFindings, noiseBand, pooledAnswers, shares, type AnswerFindings, type Comparison, type Labels, type SnapshotNoise, type SnapshotStats, type Swing } from "@/lib/snapshots";
 import { alertCode, alertSubject, renderHtml, renderText, type AlertForEmail } from "./email";
 import { buildFacts, quoteFor, snapshotDates, type AlertFacts, type EvidenceQuote } from "./facts";
 import { aiName, selectAlerts, type Candidate, type Trigger } from "./select";
@@ -159,7 +159,8 @@ async function createAlerts(db: PrismaClient, runId: string, options: AfterSnaps
 
   const firstSeen = await firstSeenKeys(db, run.watchItemId, beforeRun?.startedAt ?? run.startedAt, comparison.swings);
   const selection = selectAlerts(comparison.swings, { trigger, modelChanged, firstSeen });
-  const providersInRun = [...new Set(after.answers.filter((a) => a.locked).map((a) => a.provider))].sort();
+  // The AIs a pooled change was measured over: those in both snapshots.
+  const providersInRun = [...new Set(pooledAnswers(before.answers, after.answers)[1].map((a) => a.provider))].sort();
   const write = options.write ?? writeSummary;
 
   const drafts: { candidate: Candidate; facts: AlertFacts; written: Awaited<ReturnType<typeof writeSummary>> }[] = [];
@@ -377,7 +378,7 @@ async function firstSeenKeys(db: PrismaClient, watchItemId: string, before: Date
   return out;
 }
 
-/** Locked answers to the questions both sides asked (what compareSnapshots compared). */
+/** Locked answers to the questions both sides asked (what compareSnapshots compares per AI). */
 function common(before: Side, after: Side): [AnswerFindings[], AnswerFindings[]] {
   const qa = new Set(before.answers.filter((a) => a.locked).map((a) => a.questionId));
   const both = new Set(after.answers.filter((a) => a.locked && qa.has(a.questionId)).map((a) => a.questionId));
@@ -385,11 +386,16 @@ function common(before: Side, after: Side): [AnswerFindings[], AnswerFindings[]]
   return [keep(before.answers), keep(after.answers)];
 }
 
+/** The answers a swing was measured over. */
+const compared = (s: Swing, before: Side, after: Side) => (s.scope === "all" ? pooledAnswers(before.answers, after.answers) : common(before, after));
+
 /** Each AI's share of the finding before and after, and whether it moved past that AI's own band. */
 function perAiShares(c: Candidate, before: Side, after: Side): { provider: string; before: number; after: number; pastOwnBand: boolean }[] {
   const s = c.swing;
-  const [a, b] = common(before, after);
-  const providers = [...new Set(b.map((x) => x.provider))].sort();
+  const [a, b] = compared(s, before, after);
+  // An AI missing from one snapshot has no share there; showing 0% would read as a change.
+  const inBefore = new Set(a.map((x) => x.provider));
+  const providers = [...new Set(b.map((x) => x.provider))].filter((p) => inBefore.has(p)).sort();
   if (s.scope !== "all" && providers.length <= 1) return [];
   return providers.map((p) => {
     const share = (xs: AnswerFindings[]) => shares(xs.filter(inScope(p)), s.metric).byKey.get(s.key)?.share ?? 0;
@@ -408,7 +414,7 @@ async function evidenceFor(
   modelSwitch: { provider: string; oldModel: string; newModel: string } | null
 ): Promise<EvidenceQuote[]> {
   const s = c.swing;
-  const [a, b] = common(before, after);
+  const [a, b] = compared(s, before, after);
   // Show where it now is; for a drop, where it was.
   const fromAfter = s.kind !== "gone" && s.kind !== "fell";
   const pool = (fromAfter ? b : a).filter((x) => x.findings[s.metric].includes(s.key));
