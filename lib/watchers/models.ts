@@ -5,7 +5,9 @@
  * 1. For each provider, check the free-tier default (models-check.ts). One
  *    provider failing never stops the others.
  * 2. Unchanged: refresh the row's confirmedAt only.
- * 3. Changed (with clear evidence): saveModel() retires the old row and adds
+ * 3. Changed (with clear evidence): the new model is asked one real question
+ *    with the settings it would get (tryModel). If it can't answer, the list
+ *    stays as it is and the check is "unclear". Otherwise saveModel() retires the old row and adds
  *    the new one; a `new_model` Event is logged (approved, with its source);
  *    then, while the old model is still served, every watch item's locked
  *    anchor questions are asked once on each model, in a `model_switch` Run
@@ -21,7 +23,8 @@
  */
 import { afterSnapshot } from "@/lib/alerts";
 import type { Prisma, PrismaClient, RunStatus } from "@/app/generated/prisma/client";
-import type { ModelChoice, ModelSettings, ProviderId } from "@/lib/answers";
+import { PROVIDERS, TEXAS_LOCATION, toProviderError, type ModelChoice, type ModelSettings, type ProviderId } from "@/lib/answers";
+import { failedCallEstimateUsd } from "@/lib/answers/estimates";
 import { PROVIDER_IDS, saveModel } from "@/lib/answers/registry";
 import { runPipeline } from "@/lib/pipeline/run";
 import { lockedQuestions } from "@/lib/questions";
@@ -95,6 +98,35 @@ export function newSettings(current: RegistryRecord, d: Extract<Decision, { verd
   };
 }
 
+/** Whether a model answers a real question with the settings it would be asked with, and what finding out cost. */
+export type TrialResult = { ok: true; costUsd: number } | { ok: false; reason: string; costUsd: number };
+export type ModelTrial = (provider: ProviderId, settings: ModelSettings) => Promise<TrialResult>;
+
+const TRIAL_QUESTION = "What are people in Texas saying about new data centers this month?";
+const TRIAL_TIMEOUT_MS = 3 * 60 * 1000;
+
+/**
+ * Ask a new default one question before switching to it. A model can exist and
+ * have prices and still reject our request: Sonnet 5.6 returns a 400 for Sonnet
+ * 5.5's thinking setting (Dec 2026).
+ */
+export const tryModel: ModelTrial = async (provider, settings) => {
+  try {
+    const r = await PROVIDERS[provider].ask(TRIAL_QUESTION, {
+      location: TEXAS_LOCATION,
+      settings: { ...settings, registryId: null, source: "registry" },
+      signal: AbortSignal.timeout(TRIAL_TIMEOUT_MS),
+    });
+    if (!r.answer) return { ok: false, reason: `empty answer (finish: ${r.finishReason ?? "none"})`, costUsd: r.cost.usd };
+    return { ok: true, costUsd: r.cost.usd };
+  } catch (err) {
+    const e = toProviderError(provider, err);
+    // A 4xx was rejected before anything was generated, so nothing was billed.
+    const rejected = e.status !== null && e.status >= 400 && e.status < 500;
+    return { ok: false, reason: `${e.kind}: ${e.message.slice(0, 300)}`, costUsd: rejected ? 0 : failedCallEstimateUsd(e.kind, true) };
+  }
+};
+
 export interface ProviderOutcome {
   provider: ProviderId;
   outcome: "unchanged" | "changed" | "unclear" | "skipped" | "failed" | "resumed";
@@ -139,6 +171,7 @@ export interface ModelWatcherOptions {
   fetchPage?: PageFetcher;
   modelExists?: ModelExists;
   hasPrices?: HasPrices;
+  trial?: ModelTrial;
   /** Stands in for runPipeline in tests. */
   pipeline?: typeof runPipeline;
   /** Provider calls in flight at once on a switch run. */
@@ -234,23 +267,34 @@ export async function runModelWatcher(db: PrismaClient, options: ModelWatcherOpt
         paid = out.costUsd;
         budget.check += out.costUsd;
         decision = await decide(provider, current, out.report, { fetchPage: options.fetchPage, modelExists: options.modelExists, hasPrices: options.hasPrices, now });
+        if (decision.verdict === "changed") {
+          const trial = await (options.trial ?? tryModel)(provider, newSettings(current, decision, now));
+          paid += trial.costUsd;
+          budget.check += trial.costUsd;
+          if (!trial.ok) {
+            decision = {
+              verdict: "unclear",
+              reason: `${decision.modelId} is the new free default ("${decision.quote.slice(0, 200)}", ${decision.sourceUrl}), but it failed a trial question, so the switch is on hold (${trial.reason}). The next daily run tries again`,
+            };
+          }
+        }
       } catch (err) {
         await finishJob(db, key, "failed", { costUsd: earlierCheckUsd + paid, note: String(err) }).catch(() => {});
         throw err;
       }
       await finishJob(db, key, "complete", { costUsd: earlierCheckUsd + paid, note: decision.verdict === "unclear" ? `unclear: ${decision.reason}` : decision.verdict });
-      const base = { provider, model: current.model, checkCostUsd: out.costUsd };
+      const base = { provider, model: current.model, checkCostUsd: paid };
 
       if (decision.verdict === "unchanged") {
         // Refresh the confirmation only; the note and guess flag stay as they were.
         await db.modelRegistry.update({ where: { id: current.id }, data: { confirmedAt: now } });
         outcomes.push({ ...base, outcome: "unchanged", ...(decision.declined ? { reason: decision.declined } : {}) });
-        log(`${provider}: unchanged, ${current.model}${decision.declined ? ` (held back: ${decision.declined})` : ""} ($${out.costUsd.toFixed(4)}, ${out.searches} searches)`);
+        log(`${provider}: unchanged, ${current.model}${decision.declined ? ` (held back: ${decision.declined})` : ""} ($${paid.toFixed(4)}, ${out.searches} searches)`);
         continue;
       }
       if (decision.verdict === "unclear") {
         outcomes.push({ ...base, outcome: "unclear", reason: decision.reason });
-        log(`${provider}: UNCLEAR, left as ${current.model}: ${decision.reason} ($${out.costUsd.toFixed(4)})`);
+        log(`${provider}: UNCLEAR, left as ${current.model}: ${decision.reason} ($${paid.toFixed(4)})`);
         continue;
       }
 

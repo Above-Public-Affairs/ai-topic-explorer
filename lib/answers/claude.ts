@@ -7,11 +7,16 @@ import type { AnswerProvider, AnswerSource, AskOptions, AskResult } from "./type
 
 type Effort = NonNullable<Anthropic.OutputConfig["effort"]>;
 
-// Thinking off, as in the analyze flow: `between_tools` is Sonnet 5.5's
-// thinking-off setting (`disabled` is a 400). It's accepted at effort high or
-// below; the registry's effort (medium, the apps' default) goes in
-// output_config.
-const THINKING_OFF: Anthropic.ThinkingConfigParam = { type: "between_tools" };
+/**
+ * The thinking setting for a model. Sonnet 5.5 is asked with thinking off:
+ * `between_tools` is its off setting, accepted at effort high or below. Every
+ * other model returns a 400 for that value, and Sonnet 5.6 can't turn thinking
+ * off at all, so they get `adaptive` (their default). The registry's effort
+ * goes in output_config.
+ */
+export function claudeThinking(model: string): Anthropic.ThinkingConfigParam {
+  return /^claude-sonnet-5-5(-\d{8})?$/.test(model) ? { type: "between_tools" } : { type: "adaptive" };
+}
 
 // A server-tool loop that runs long comes back with stop_reason "pause_turn";
 // the turn is resumed by sending the response back. Cap the resumes.
@@ -59,7 +64,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
         {
           model,
           max_tokens: 16000,
-          thinking: THINKING_OFF,
+          thinking: claudeThinking(model),
           ...(settings.effortLevel && { output_config: { effort: settings.effortLevel as Effort } }),
           ...(system && { system }),
           tools: [{ ...webSearch, max_uses: searchesLeft }],
@@ -71,7 +76,10 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
     responses.push(response);
     searchesLeft -= response.usage.server_tool_use?.web_search_requests ?? 0;
     if (response.stop_reason !== "pause_turn" || searchesLeft <= 0) break;
-    messages.push({ role: "assistant", content: response.content });
+    // A thinking block is tied to the tools list it was made with, and max_uses
+    // just changed, so sending it back is a 400 (tested on Sonnet 5.6, Dec
+    // 2026). Leaving thinking out keeps the search cap.
+    messages.push({ role: "assistant", content: response.content.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking") });
   }
 
   const last = responses[responses.length - 1];
@@ -84,6 +92,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
   let cachedInput = 0;
   let cacheWrite = 0;
   let output = 0;
+  let reasoning = 0;
   let searches = 0;
 
   // Citations split one paragraph into several text blocks, which join with
@@ -116,6 +125,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
     cachedInput += u.cache_read_input_tokens ?? 0;
     cacheWrite += u.cache_creation_input_tokens ?? 0;
     output += u.output_tokens;
+    reasoning += u.output_tokens_details?.thinking_tokens ?? 0;
     searches += u.server_tool_use?.web_search_requests ?? 0;
   }
 
@@ -135,9 +145,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
       inputTokens: input + cachedInput + cacheWrite,
       cachedInputTokens: cachedInput,
       outputTokens: output,
-      // Thinking is off; any between-tool thinking is inside output_tokens and
-      // the API doesn't break it out.
-      reasoningTokens: 0,
+      reasoningTokens: reasoning,
       searchCalls: searches,
     },
     location: loc.mode === "none" ? null : (options.location ?? null),

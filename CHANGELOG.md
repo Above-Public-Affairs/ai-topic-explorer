@@ -2,6 +2,14 @@
 
 All notable changes to AI Topic Explorer will be documented in this file.
 
+## [2026-12-30]
+
+### Changed (triage of the Dec 26 model-watcher warning)
+- **Claude Sonnet 5.6 can be asked and priced.** Anthropic made it the free claude.ai default. Its prices are in `lib/answers/prices.ts` (same as Sonnet 5.5: $2 / $10 per MTok), so the model watcher's next daily run switches to it and runs both models side by side
+- **Thinking setting depends on the Claude model** (`claudeThinking()`, `lib/answers/claude.ts`). Only Sonnet 5.5 accepts `between_tools` (thinking off); every other model returns a 400 for it. They get `adaptive`. Sonnet 5.6 can't turn thinking off, so its answers may differ from Sonnet 5.5's for that reason too. Claude's thinking tokens are now recorded instead of always 0
+- **A paused Claude answer resumes without its thinking blocks.** Sonnet 5.6 rejects them once the search limit changes, which it does on every resume to keep the per-answer search cap
+- **The model watcher asks a new model one real question before switching** (`tryModel()`, `lib/watchers/models.ts`). If it fails, the old model stays, the warning gives the reason, and the next daily run tries again. Before, a model that existed and had prices was switched to even if it rejected our requests. The trial's cost counts toward the daily check cap
+
 ## [2026-12-28]
 
 ### Fixed (triage of the December Grok credit outage)

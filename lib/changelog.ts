@@ -10,6 +10,10 @@ export interface ChangelogDay {
 
 export const CHANGELOG: ChangelogDay[] = [
   {
+    date: "Dec 30",
+    changes: ["Claude's answers are moving to Claude Sonnet 5.6, the new default for free Claude accounts"],
+  },
+  {
     date: "Nov 12",
     changes: [
       "The \"in context\" pop-up for a theme now shows only full sentences from each AI's answer, without section headings or raw citation links",
