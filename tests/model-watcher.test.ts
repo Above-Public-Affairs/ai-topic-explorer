@@ -79,6 +79,7 @@ describe("decide", () => {
   it("knows which models prices.ts can price", async () => {
     const { hasPrices } = await import("@/lib/watchers/models-check");
     expect(hasPrices("claude", "claude-sonnet-5-5")).toBe(true);
+    expect(hasPrices("claude", "claude-sonnet-5-6")).toBe(true);
     expect(hasPrices("gemini", "gemini-3.6-flash")).toBe(true);
   });
 
@@ -297,6 +298,23 @@ describe("runModelWatcher (no switch)", () => {
     expect(r.checkCostUsd).toBeCloseTo(0.9 + 0.45);
     expect(r.providers.map((p) => p.outcome)).toEqual(["skipped", "skipped", "unchanged", "skipped"]);
     expect(r.providers[3].reason).toMatch(/check cap/);
+  });
+
+  it("doesn't switch to a model that fails its trial question, and counts what the trial cost", async () => {
+    const { db, updates } = fakeDb(rows());
+    const trial = vi.fn(async () => ({ ok: false as const, reason: "other: 400 thinking.type", costUsd: 0.05 }));
+    const r = await runModelWatcher(db, { now, providers: ["claude"], check: async () => ({ ...same(), report: report() }), trial, ...deps });
+    expect(trial).toHaveBeenCalledWith("claude", expect.objectContaining({ model: "claude-sonnet-6", effortLevel: "low", locationMode: "parameter" }));
+    expect(r.providers[0]).toMatchObject({ outcome: "unclear", model: "claude-sonnet-5-5", reason: expect.stringMatching(/claude-sonnet-6 .*failed a trial question.*400 thinking/) });
+    expect(updates).toHaveLength(0);
+    expect(r.checkCostUsd).toBeCloseTo(0.07);
+  });
+
+  it("asks no trial question when nothing changed", async () => {
+    const { db } = fakeDb(rows());
+    const trial = vi.fn();
+    await runModelWatcher(db, { now, check: async () => same(), trial });
+    expect(trial).not.toHaveBeenCalled();
   });
 
   it("dayStart is midnight UTC", () => {

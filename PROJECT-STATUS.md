@@ -1,8 +1,14 @@
 # AI Topic Explorer - Project Status
 
-**Last Updated:** December 28, 2026
+**Last Updated:** December 30, 2026
 
 ## Current Status: Live in production (beta), new direction planned
+
+**Error triage (Dec 30):** the model watcher's Claude warning (since Dec 26) was right: free
+claude.ai now defaults to Sonnet 5.6. Adding its prices alone would have broken every Claude
+answer, because it rejects Sonnet 5.5's thinking-off setting. Both are fixed, and the watcher
+now asks a new model a trial question before switching. Once deployed, the next daily run
+(13:00 UTC) should switch Claude to `claude-sonnet-5-6` and run both models side by side.
 
 **Error triage (Dec 28):** xAI credits ran out again on Dec 13, so most snapshots since have
 no Grok answers; Josh needs to add credits and auto-recharge. The outage also raised two false

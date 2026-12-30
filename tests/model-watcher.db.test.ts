@@ -51,7 +51,7 @@ describe.skipIf(!local)("model watcher switch in Postgres", () => {
     return { pipeline, calls };
   }
 
-  const deps = { fetchPage: async () => page, modelExists: async () => true, hasPrices: () => true };
+  const deps = { fetchPage: async () => page, modelExists: async () => true, hasPrices: () => true, trial: async () => ({ ok: true as const, costUsd: 0.01 }) };
 
   it("on a change: updates the list, logs the event, asks the anchors on both models per item", async () => {
     const before = await db.modelRegistry.findFirstOrThrow({ where: { role: "answer", provider: "grok", retiredAt: null } });
