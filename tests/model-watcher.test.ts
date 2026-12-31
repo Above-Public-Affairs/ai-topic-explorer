@@ -79,6 +79,7 @@ describe("decide", () => {
   it("knows which models prices.ts can price", async () => {
     const { hasPrices } = await import("@/lib/watchers/models-check");
     expect(hasPrices("claude", "claude-sonnet-5-5")).toBe(true);
+    expect(hasPrices("claude", "claude-sonnet-5-6")).toBe(true);
     expect(hasPrices("gemini", "gemini-3.6-flash")).toBe(true);
   });
 

@@ -39,6 +39,11 @@ export const PRICES: PriceRow[] = [
   { id: "claude-sonnet-5-5:cache_write", provider: "claude", model: "claude-sonnet-5-5", item: "cache_write", usd: 2.5, unit: "per_1m_tokens", source: CLAUDE_PRICING, checked: "2026-11-06", note: "5-minute cache writes" },
   { id: "claude-sonnet-5-5:cached_input", provider: "claude", model: "claude-sonnet-5-5", item: "cached_input", usd: 0.1, unit: "per_1m_tokens", source: CLAUDE_PRICING, checked: "2026-11-06" },
   { id: "claude-sonnet-5-5:output", provider: "claude", model: "claude-sonnet-5-5", item: "output", usd: 10, unit: "per_1m_tokens", source: CLAUDE_PRICING, checked: "2026-11-06" },
+  // Claude Sonnet 5.6 (Free plan default since Dec 21, 2026). Same prices as 5.5.
+  { id: "claude-sonnet-5-6:input", provider: "claude", model: "claude-sonnet-5-6", item: "input", usd: 2, unit: "per_1m_tokens", source: CLAUDE_PRICING, checked: "2026-12-31" },
+  { id: "claude-sonnet-5-6:cache_write", provider: "claude", model: "claude-sonnet-5-6", item: "cache_write", usd: 2.5, unit: "per_1m_tokens", source: CLAUDE_PRICING, checked: "2026-12-31", note: "5-minute cache writes" },
+  { id: "claude-sonnet-5-6:cached_input", provider: "claude", model: "claude-sonnet-5-6", item: "cached_input", usd: 0.1, unit: "per_1m_tokens", source: CLAUDE_PRICING, checked: "2026-12-31" },
+  { id: "claude-sonnet-5-6:output", provider: "claude", model: "claude-sonnet-5-6", item: "output", usd: 10, unit: "per_1m_tokens", source: CLAUDE_PRICING, checked: "2026-12-31", note: "Includes thinking tokens" },
   { id: "claude:search", provider: "claude", model: "*", item: "search", usd: 0.01, unit: "per_call", source: CLAUDE_PRICING, checked: "2026-11-06", note: "$10 per 1,000 searches; results are billed as input tokens" },
 
   // OpenAI GPT-6 Luna
