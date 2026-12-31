@@ -2,6 +2,12 @@
 
 All notable changes to AI Topic Explorer will be documented in this file.
 
+## [2026-12-31]
+
+### Fixed (triage of the Dec 31 error digest)
+- **Claude Sonnet 5.6 can be asked.** Claude calls always sent `thinking: between_tools`, which only Sonnet 5.5 accepts; Sonnet 5.6 answers it with a 400, so switching to it would have failed every Claude call. The setting now goes to Sonnet 5.5 only (`claudeThinking()`, `lib/answers/claude.ts`). Sonnet 5.6 always thinks, so it runs at the model list's effort (medium), and its thinking tokens are now recorded in `reasoningTokens`
+- **Sonnet 5.6 prices added** ($2 in, $10 out, $0.10 cache read, $2.50 cache write per 1M tokens, the same as 5.5). It has been the Free plan's default since Dec 21, 2026. With prices in place, the model watcher's next daily check can switch to it and compare both models on every watch item
+
 ## [2026-12-28]
 
 ### Fixed (triage of the December Grok credit outage)

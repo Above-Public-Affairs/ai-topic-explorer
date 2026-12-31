@@ -1,6 +1,6 @@
 # Session Handoff — AI Topic Explorer
 
-**Last Updated:** December 28, 2026
+**Last Updated:** December 31, 2026
 
 ## Where we are
 Live in production (beta) on Railway with four providers: Claude, ChatGPT, Gemini
@@ -17,7 +17,15 @@ The app is becoming an internal topic-tracking tool.
 tracker (https://claude.ai/artifact/Hm5BrTX5Tb8hTxaZBw6FCS) and the "AI Topic
 Explorer — master" chat. Done: 1.1, 1.2, 1.3, 1.4, 1.5, 3.1, 3.2 (no X Search) and 5.1. Phase 7 testing (7.1–7.3) found 20 issues; task 7.4 fixed them (see below).
 
-**Latest (Dec 28): Grok out of credits again; pooled comparison fix.** The Dec 1 xAI top-up
+**Latest (Dec 31): Sonnet 5.6 readiness; Grok still out of credits.** The model watcher found
+Claude Sonnet 5.6 as the new free default but had no price for it. Prices alone would have
+broken Claude: `lib/answers/claude.ts` always sent `thinking: between_tools`, a 400 on 5.6. It's
+now sent to Sonnet 5.5 only. Checked live: 5.6 answered in 9.1s for $0.046 with 5 cited sources
+(5.5: 7.6s, $0.048, 7 cited). Next: after deploy, confirm the watcher's switch and its both-models
+runs (capped at $12 a day). Watcher lesson: having prices doesn't prove a model works with our
+request, so try a new model once before adding its prices. Grok got HTTP 402 again on Dec 31.
+
+**Dec 28: Grok out of credits again; pooled comparison fix.** The Dec 1 xAI top-up
 lasted until the Dec 13 weekly run. Since then Grok answered in only two snapshots (Dec 20
 event, Dec 27 weekly, 29 of 32 calls each), so the Dec 20 weekly snapshots and two of the three
 on Dec 27 have no Grok. Josh needs to add credits and auto-recharge (roughly $50 a month at ~28

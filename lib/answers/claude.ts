@@ -7,11 +7,17 @@ import type { AnswerProvider, AnswerSource, AskOptions, AskResult } from "./type
 
 type Effort = NonNullable<Anthropic.OutputConfig["effort"]>;
 
-// Thinking off, as in the analyze flow: `between_tools` is Sonnet 5.5's
-// thinking-off setting (`disabled` is a 400). It's accepted at effort high or
-// below; the registry's effort (medium, the apps' default) goes in
-// output_config.
-const THINKING_OFF: Anthropic.ThinkingConfigParam = { type: "between_tools" };
+/**
+ * The `thinking` setting to send for a model, or undefined to send none.
+ * Sonnet 5.5 keeps thinking off (task 2.1): `between_tools` is its off setting,
+ * accepted at effort high or below. It's the only model that takes it. On
+ * Sonnet 5.6 thinking can't be turned off and `between_tools` is a 400, so
+ * every other model runs on its own default, with the registry's effort
+ * (output_config) as the control.
+ */
+export function claudeThinking(model: string): Anthropic.ThinkingConfigParam | undefined {
+  return model.startsWith("claude-sonnet-5-5") ? { type: "between_tools" } : undefined;
+}
 
 // A server-tool loop that runs long comes back with stop_reason "pause_turn";
 // the turn is resumed by sending the response back. Cap the resumes.
@@ -26,6 +32,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
   const { signal } = options;
   const settings = options.settings ?? (await getModel("claude"));
   const model = settings.model;
+  const thinking = claudeThinking(model);
   const loc = planLocation(options.location, settings.locationMode, true);
   const started = Date.now();
 
@@ -59,7 +66,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
         {
           model,
           max_tokens: 16000,
-          thinking: THINKING_OFF,
+          ...(thinking && { thinking }),
           ...(settings.effortLevel && { output_config: { effort: settings.effortLevel as Effort } }),
           ...(system && { system }),
           tools: [{ ...webSearch, max_uses: searchesLeft }],
@@ -84,6 +91,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
   let cachedInput = 0;
   let cacheWrite = 0;
   let output = 0;
+  let reasoning = 0;
   let searches = 0;
 
   // Citations split one paragraph into several text blocks, which join with
@@ -116,6 +124,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
     cachedInput += u.cache_read_input_tokens ?? 0;
     cacheWrite += u.cache_creation_input_tokens ?? 0;
     output += u.output_tokens;
+    reasoning += u.output_tokens_details?.thinking_tokens ?? 0;
     searches += u.server_tool_use?.web_search_requests ?? 0;
   }
 
@@ -135,9 +144,7 @@ async function ask(question: string, options: AskOptions = {}): Promise<AskResul
       inputTokens: input + cachedInput + cacheWrite,
       cachedInputTokens: cachedInput,
       outputTokens: output,
-      // Thinking is off; any between-tool thinking is inside output_tokens and
-      // the API doesn't break it out.
-      reasoningTokens: 0,
+      reasoningTokens: reasoning,
       searchCalls: searches,
     },
     location: loc.mode === "none" ? null : (options.location ?? null),

@@ -1,8 +1,13 @@
 # AI Topic Explorer - Project Status
 
-**Last Updated:** December 28, 2026
+**Last Updated:** December 31, 2026
 
 ## Current Status: Live in production (beta), new direction planned
+
+**Error triage (Dec 31):** Grok is still out of xAI credits (a live call on Dec 31 got the same
+HTTP 402); Josh needs to add credits. Claude Sonnet 5.6 became the Free plan's default on Dec 21.
+Its prices are added and the Claude call no longer sends a setting it rejects, so once this
+ships the model watcher's next daily check (13:00 UTC) can switch from Sonnet 5.5.
 
 **Error triage (Dec 28):** xAI credits ran out again on Dec 13, so most snapshots since have
 no Grok answers; Josh needs to add credits and auto-recharge. The outage also raised two false
